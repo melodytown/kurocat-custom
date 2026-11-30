@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>KuroCat 捏脸面板</title>
+<style>
+  :root{
+    --bg:#12141a; --panel:#1b1e26; --panel2:#222631; --line:#2f3542;
+    --text:#e6e9ef; --dim:#98a1b3; --accent:#f2c56a; --accent2:#5cc8ff; --ok:#5fcf8a; --err:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+    padding:10px 14px;background:#0e1015;border-bottom:1px solid var(--line)}
+  header h1{font-size:14px;margin:0 12px 0 0;font-weight:600;letter-spacing:.3px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:6px}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.off{background:var(--err)}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;
+    padding:6px 11px;cursor:pointer;font:inherit}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);color:#1a1508;border-color:var(--accent);font-weight:600}
+  button.primary:hover{filter:brightness(1.08);color:#1a1508}
+  button.ghost{padding:2px 7px;font-size:11px}
+  input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 7px;font:inherit}
+  input[type=color]{padding:0;width:38px;height:24px;cursor:pointer;background:none;border:1px solid var(--line)}
+  input[type=range]{width:100%;accent-color:var(--accent);padding:0;background:none;border:none}
+  main{display:grid;grid-template-columns:1fr 340px;gap:14px;padding:14px;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden}
+  section>h2{font-size:12px;margin:0;padding:8px 12px;background:#171a21;color:var(--accent);
+    font-weight:600;letter-spacing:.6px;border-bottom:1px solid var(--line)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 14px;padding:11px 12px}
+  .row{display:flex;flex-direction:column;gap:3px}
+  .row .lbl{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;gap:6px}
+  .row .lbl b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+  .colorrow{display:flex;align-items:center;gap:6px}
+  .colorrow input[type=text]{flex:1;min-width:0;font-size:11px;color:var(--dim)}
+  .chk{display:flex;align-items:center;gap:6px;color:var(--dim)}
+  .chk input{accent-color:var(--accent)}
+  #previewWrap{padding:10px 12px}
+  #preview{width:100%;max-width:320px;aspect-ratio:1/1;background:#0e1015;border:1px solid var(--line);
+    border-radius:8px;display:block;margin:0 auto;cursor:crosshair}
+  #spotTable{width:100%;border-collapse:collapse;font-size:11px}
+  #spotTable th{color:var(--dim);font-weight:500;text-align:left;padding:3px 4px;border-bottom:1px solid var(--line)}
+  #spotTable td{padding:2px 4px}
+  #spotTable input{width:100%;min-width:62px;padding:2px 4px;font-size:11px;color:var(--text);background:var(--panel2)}
+  #spotTable input[type=color]{width:30px;height:20px}
+  #spotTable tr.sel{background:#2a3040}
+  #spotTable tr{cursor:pointer}
+  .hint{color:var(--dim);font-size:11px;padding:0 12px 10px;margin:0}
+  #log{position:fixed;left:14px;bottom:14px;max-width:min(560px,90vw);font-size:11px;padding:7px 11px;
+    border-radius:8px;background:#0e1015;border:1px solid var(--line);color:var(--dim);display:none}
+  #log.show{display:block}
+  #log.err{border-color:var(--err);color:#ffb3b3}
+  #log.ok{border-color:var(--ok);color:#b9f0cd}
+  .sticky{position:sticky;top:52px;align-self:start}
+</style>
+</head>
+<body>
+<header>
+  <h1>🐾 KuroCat 捏脸面板</h1>
+  <span id="status"><span class="dot" id="statusDot"></span><span id="statusText">未连接</span></span>
+  <button id="btnLoad">读取当前猫</button>
+  <button id="btnApply" class="primary">应用并上屏（热更新）</button>
+  <button id="btn2d">切 2D</button>
+  <button id="btn3d">切 3D</button>
+  <button id="btnExport">导出 JSON</button>
+  <button id="btnImport">导入 JSON</button>
+  <span style="flex:1"></span>
+  <span id="catMeta" style="color:var(--dim)"></span>
+</header>
+
+<main>
+  <div id="form"></div>
+
+  <div class="sticky">
+    <section>
+      <h2>斑点坐标预览（点画布设置选中斑点的 x / y）</h2>
+      <div id="previewWrap">
+        <canvas id="preview" width="320" height="320"></canvas>
+        <p class="hint">头部 / 身体：x、y 是 −1…1 的归一化坐标（+x 向右，+y 向下）。<br />
+          rx / ry 是 2D 画布像素（6–42 比较自然）。3D 最多 16 片。</p>
+      </div>
+    </section>
+    <section>
+      <h2>斑点列表 <button class="ghost" id="btnAddSpot" style="float:right">+ 添加</button></h2>
+      <div style="padding:8px 12px 12px;overflow:auto">
+        <table id="spotTable">
+          <thead><tr><th>部位</th><th>x</th><th>y</th><th>rx</th><th>ry</th><th>色</th><th>透明</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="log"></div>
+
+<script>
+(() => {
+  'use strict';
+  const MCP_URL = 'http://127.0.0.1:27420/mcp';
+  let rpcId = 0;
+  let cat = null;            // 当前编辑中的配置
+  let selectedSpot = -1;
+
+  // ---------- MCP ----------
+  async function rpc(method, params) {
+    const res = await fetch(MCP_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params })
+    });
+    const raw = await res.text();
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + raw.slice(0, 200));
+    const payload = raw.trim().startsWith('event:') || raw.includes('\ndata:')
+      ? raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('')
+      : raw;
+    const msg = JSON.parse(payload);
+    if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error));
+    return msg.result;
+  }
+
+  async function callTool(name, args) {
+    const result = await rpc('tools/call', { name: name, arguments: args || {} });
+    const text = result && result.content && result.content[0] && result.content[0].text;
+    if (text == null) return result;
+    try { return JSON.parse(text); } catch (_) { return text; }
+  }
+
+  // ---------- 字段定义 ----------
+  const SELECTS = [
+    ['pattern', '花纹', ['solid','bicolor','tuxedo','tabby','calico','siamese'], '毛色'],
+    ['faceShape', '脸型', ['round','square','wide','fox','oval'], '轮廓'],
+    ['earShape', '耳型', ['cat','round','tall','small','wide','folded','floppy'], '耳朵'],
+    ['pupilShape', '瞳型', ['oval','round','slit','dot','star'], '眼睛'],
+    ['noseShape', '鼻型', ['cat','round','wide','small','none'], '五官'],
+    ['mouthShape', '嘴型', ['w','smile','flat','open','blep','none'], '五官'],
+    ['eyebrowStyle', '眉毛', ['none','soft','thick','angry','worried'], '五官']
+  ];
+
+  const RANGES = [
+    ['jawSquareness', '下颌方度', 0, 1, 0.01, '轮廓'],
+    ['headWidth', '头宽', 0.78, 1.32, 0.01, '轮廓'],
+    ['bodyChubbiness', '身体胖度', 0.8, 1.25, 0.01, '轮廓'],
+    ['earScale', '耳大小', 0.55, 1.55, 0.01, '耳朵'],
+    ['earSpacing', '耳间距', 0.7, 1.35, 0.01, '耳朵'],
+    ['earTilt', '耳外倾角', -0.45, 0.65, 0.01, '耳朵'],
+    ['eyeScale', '眼大小', 0.55, 1.45, 0.01, '眼睛'],
+    ['eyeAspect', '眼高宽比', 0.6, 1.4, 0.01, '眼睛'],
+    ['eyeSpacing', '眼间距', 0.72, 1.35, 0.01, '眼睛'],
+    ['eyeOffsetY', '眼上下位置', -1, 1, 0.01, '眼睛'],
+    ['eyeTilt', '眼角上扬', -0.5, 0.5, 0.01, '眼睛'],
+    ['eyeSquint', '眼皮下垂', 0, 0.75, 0.01, '眼睛'],
+    ['pupilScale', '瞳孔大小', 0.4, 1.45, 0.01, '眼睛'],
+    ['noseScale', '鼻子大小', 0.5, 1.8, 0.01, '五官'],
+    ['noseOffsetY', '鼻子位置', -1, 1, 0.01, '五官'],
+    ['mouthScale', '嘴大小', 0.55, 1.7, 0.01, '五官'],
+    ['mouthOffsetY', '嘴位置', -1, 1, 0.01, '五官'],
+    ['blushScale', '腮红大小', 0.5, 1.6, 0.01, '腮红胡须'],
+    ['whiskerLength', '胡须长度', 0, 1.6, 0.01, '腮红胡须']
+  ];
+
+  const BOOLS = [
+    ['eyeCatchlight', '眼睛高光', '眼睛'],
+    ['blushAlways', '常驻腮红', '腮红胡须'],
+    ['tailFluffy', '蓬松尾巴', '尾巴'],
+    ['tailStripes', '尾巴环纹', '尾巴']
+  ];
+
+  const COLORS = [
+    ['furColor', '主毛色', '毛色'],
+    ['furSecondaryColor', '次毛色', '毛色'],
+    ['bellyBibColor', '胸兜/围兜', '毛色'],
+    ['maskColor', '面罩色', '毛色'],
+    ['foreheadBridgeColor', '额桥色', '毛色'],
+    ['flankColor', '体侧色', '毛色'],
+    ['stripeColor', '斑纹色', '毛色'],
+    ['calicoPatchColor', '花斑色', '毛色'],
+    ['outlineColor', '描边色', '毛色'],
+    ['pawColor', '爪子色', '毛色'],
+    ['pawOutlineColor', '爪描边', '毛色'],
+    ['armColor', '手臂色', '毛色'],
+    ['armCreaseColor', '手臂关节', '毛色'],
+    ['legLineColor', '腿线色', '毛色'],
+    ['tailColor', '尾巴色', '尾巴'],
+    ['tailTipColor', '尾尖色', '尾巴'],
+    ['earOuterColor', '耳外侧', '耳朵'],
+    ['earInnerColor', '耳内侧', '耳朵'],
+    ['earTipColor', '耳尖色', '耳朵'],
+    ['earTuftColor', '耳簇毛', '耳朵'],
+    ['eyeColorTop', '眼虹膜上', '眼睛'],
+    ['eyeColorBottom', '眼虹膜下', '眼睛'],
+    ['rightEyeColorTop', '右眼上（异色）', '眼睛'],
+    ['rightEyeColorBottom', '右下（异色）', '眼睛'],
+    ['eyeRimColor', '眼线色', '眼睛'],
+    ['pupilColor', '瞳孔色', '眼睛'],
+    ['noseColor', '鼻子色', '五官'],
+    ['mouthColor', '嘴巴色', '五官'],
+    ['eyebrowColor', '眉毛色', '五官'],
+    ['whiskerColor', '胡须色', '腮红胡须'],
+    ['blushColor', '腮红色', '腮红胡须'],
+    ['squintColor', '眯眼色', '眼睛'],
+    ['squintGlowColor', '眯眼辉光', '眼睛'],
+    ['accentColor', '按键高光', '其他'],
+    ['accentSideColor', '按键高光侧', '其他']
+  ];
+
+  const GROUP_ORDER = ['基础','轮廓','耳朵','眼睛','五官','腮红胡须','毛色','尾巴','其他'];
+  const HEX = /^#[0-9a-fA-F]{3,8}$/;
+
+  // ---------- 渲染表单 ----------
+  const form = document.getElementById('form');
+  const groupEls = {};
+
+  function group(name) {
+    if (!GROUP_ORDER.includes(name)) GROUP_ORDER.push(name);
+    if (!groupEls[name]) {
+      const s = document.createElement('section');
+      const h = document.createElement('h2');
+      h.textContent = name;
+      const g = document.createElement('div');
+      g.className = 'grid';
+      s.appendChild(h); s.appendChild(g);
+      form.appendChild(s);
+      groupEls[name] = g;
+    }
+    return groupEls[name];
+  }
+
+  // 基础信息组
+  const baseGrid = group('基础');
+  const idInput = document.createElement('input');
+  idInput.placeholder = '英文小写 id';
+  const nameInput = document.createElement('input');
+  const emojiInput = document.createElement('input');
+  emojiInput.placeholder = '🐱';
+  [['ID', idInput, 'id'], ['名字', nameInput, 'name'], ['Emoji', emojiInput, 'emoji']].forEach(([label, el, key]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.textContent = label;
+    el.dataset.key = key;
+    el.addEventListener('input', () => { if (cat) cat[key] = el.value; });
+    row.appendChild(lbl); row.appendChild(el);
+    baseGrid.appendChild(row);
+  });
+
+  const baseHint = document.createElement('p');
+  baseHint.className = 'hint';
+  baseHint.style.padding = '0 0 0 0';
+  baseHint.textContent = 'ID 不变 = 覆盖这只角色；改成新 ID 再应用 = 另存为新角色。';
+  baseGrid.appendChild(baseHint);
+
+  // 下拉
+  SELECTS.forEach(([key, label, options, grp]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.textContent = label;
+    const sel = document.createElement('select');
+    options.forEach(o => { const op = document.createElement('option'); op.value = o; op.textContent = o; sel.appendChild(op); });
+    sel.dataset.sel = key;
+    sel.addEventListener('change', () => { if (cat) cat[key] = sel.value; });
+    row.appendChild(lbl); row.appendChild(sel);
+    group(grp).appendChild(row);
+  });
+
+  // 滑块
+  RANGES.forEach(([key, label, min, max, step, grp]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lbl = document.createElement('div'); lbl.className = 'lbl';
+    const t = document.createElement('span'); t.textContent = label;
+    const v = document.createElement('b'); v.textContent = '—';
+    lbl.appendChild(t); lbl.appendChild(v);
+    const r = document.createElement('input');
+    r.type = 'range'; r.min = min; r.max = max; r.step = step;
+    r.dataset.range = key;
+    r.addEventListener('input', () => {
+      v.textContent = r.value;
+      if (cat) cat[key] = parseFloat(r.value);
+    });
+    row.appendChild(lbl); row.appendChild(r);
+    group(grp).appendChild(row);
+  });
+
+  // 布尔
+  BOOLS.forEach(([key, label, grp]) => {
+    const wrap = document.createElement('label'); wrap.className = 'chk';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.dataset.bool = key;
+    cb.addEventListener('change', () => { if (cat) cat[key] = cb.checked; });
+    wrap.appendChild(cb); wrap.appendChild(document.createTextNode(label));
+    group(grp).appendChild(wrap);
+  });
+
+  // 颜色
+  COLORS.forEach(([key, label, grp]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.textContent = label;
+    const line = document.createElement('div'); line.className = 'colorrow';
+    const picker = document.createElement('input');
+    picker.type = 'color'; picker.value = '#ffffff'; picker.dataset.color = key;
+    const text = document.createElement('input');
+    text.type = 'text'; text.placeholder = '未设置'; text.dataset.colortext = key;
+    const clear = document.createElement('button');
+    clear.className = 'ghost'; clear.textContent = '清除';
+    picker.addEventListener('input', () => {
+      if (!cat) return;
+      cat[key] = picker.value; text.value = picker.value;
+    });
+    text.addEventListener('change', () => {
+      if (!cat) return;
+      const val = text.value.trim();
+      if (!val) { cat[key] = null; return; }
+      if (!HEX.test(val) && !/^(rgba?|hsla?)\(/.test(val)) { flash('颜色要写成 #rrggbb 或 rgba(...)', true); return; }
+      cat[key] = val;
+      if (HEX.test(val)) picker.value = val.slice(0, 7);
+    });
+    clear.addEventListener('click', () => {
+      if (!cat) return;
+      cat[key] = null; text.value = '';
+    });
+    line.appendChild(picker); line.appendChild(text); line.appendChild(clear);
+    row.appendChild(lbl); row.appendChild(line);
+    group(grp).appendChild(row);
+  });
+
+  // ---------- 回填 / 取值 ----------
+  function fillForm() {
+    document.querySelectorAll('[data-key]').forEach(el => { el.value = cat[el.dataset.key] ?? ''; });
+    document.querySelectorAll('[data-sel]').forEach(el => { el.value = cat[el.dataset.sel] ?? 'solid'; });
+    document.querySelectorAll('[data-range]').forEach(el => {
+      const key = el.dataset.range;
+      const raw = cat[key];
+      const val = typeof raw === 'number' ? raw : parseFloat(el.min);
+      el.value = val;
+      el.parentElement.querySelector('b').textContent = val.toFixed(2);
+    });
+    document.querySelectorAll('[data-bool]').forEach(el => { el.checked = !!cat[el.dataset.bool]; });
+    document.querySelectorAll('[data-color]').forEach(el => {
+      const v = cat[el.dataset.color];
+      el.value = (typeof v === 'string' && HEX.test(v)) ? v.slice(0, 7) : '#ffffff';
+    });
+    document.querySelectorAll('[data-colortext]').forEach(el => {
+      const v = cat[el.dataset.colortext];
+      el.value = typeof v === 'string' ? v : '';
+    });
+    document.getElementById('catMeta').textContent = cat.builtin
+      ? '内置皮肤（保存会覆盖它，可用 delete_cat 还原）'
+      : '自定义皮肤';
+    renderSpots();
+    drawPreview();
+  }
+
+  // ---------- 斑点 ----------
+  const spotBody = document.querySelector('#spotTable tbody');
+
+  function renderSpots() {
+    spotBody.textContent = '';
+    const spots = Array.isArray(cat.spots) ? cat.spots : [];
+    spots.forEach((sp, idx) => {
+      const tr = document.createElement('tr');
+      if (idx === selectedSpot) tr.className = 'sel';
+      tr.addEventListener('click', () => { selectedSpot = idx; renderSpots(); drawPreview(); });
+
+      const partTd = document.createElement('td');
+      const partSel = document.createElement('select');
+      ['head','body','leftArm','rightArm'].forEach(p => {
+        const op = document.createElement('option'); op.value = p; op.textContent = p; partSel.appendChild(op);
+      });
+      partSel.value = sp.part || 'head';
+      partSel.addEventListener('change', () => { sp.part = partSel.value; drawPreview(); });
+      partTd.appendChild(partSel);
+
+      const cells = [
+        ['x', 'number', 0.02], ['y', 'number', 0.02],
+        ['rx', 'number', 1], ['ry', 'number', 1],
+        ['color', 'color', 0], ['opacity', 'number', 0.05]
+      ];
+      tr.appendChild(partTd);
+      cells.forEach(([k, type, step]) => {
+        const td = document.createElement('td');
+        const inp = document.createElement('input');
+        inp.type = type;
+        if (type === 'number') {
+          inp.step = step;
+          const v = sp[k] ?? 0;
+          inp.value = v;
+          inp.setAttribute('value', String(v));
+        } else {
+          const v = (typeof sp[k] === 'string' && HEX.test(sp[k])) ? sp[k].slice(0, 7) : '#ffffff';
+          inp.value = v;
+          inp.setAttribute('value', v);
+        }
+        inp.addEventListener('input', () => {
+          sp[k] = type === 'number' ? parseFloat(inp.value) : inp.value;
+          drawPreview();
+        });
+        td.appendChild(inp);
+        tr.appendChild(td);
+      });
+
+      const delTd = document.createElement('td');
+      const del = document.createElement('button');
+      del.className = 'ghost'; del.textContent = '×';
+      del.addEventListener('click', ev => {
+        ev.stopPropagation();
+        cat.spots.splice(idx, 1);
+        if (selectedSpot >= cat.spots.length) selectedSpot = cat.spots.length - 1;
+        renderSpots(); drawPreview();
+      });
+      delTd.appendChild(del); tr.appendChild(delTd);
+      spotBody.appendChild(tr);
+    });
+  }
+
+  document.getElementById('btnAddSpot').addEventListener('click', () => {
+    if (!cat) return;
+    cat.spots = Array.isArray(cat.spots) ? cat.spots : [];
+    if (cat.spots.length >= 16) { flash('3D 最多 16 片斑点，再多只有 2D 有效', true); }
+    cat.spots.push({ part: 'head', x: 0, y: 0, rx: 18, ry: 14, color: '#f2d7a6', opacity: 0.4, rotation: 0 });
+    selectedSpot = cat.spots.length - 1;
+    renderSpots(); drawPreview();
+  });
+
+  // ---------- 预览画布 ----------
+  const canvas = document.getElementById('preview');
+  const ctx = canvas.getContext('2d');
+  const REGIONS = {
+    head:    { cx: 160, cy: 112, rx: 78, ry: 72 },
+    body:    { cx: 160, cy: 248, rx: 96, ry: 78 },
+    leftArm: { cx: 62,  cy: 250, rx: 30, ry: 60 },
+    rightArm:{ cx: 258, cy: 250, rx: 30, ry: 60 }
+  };
+
+  function toCanvas(part, x, y) {
+    const r = REGIONS[part] || REGIONS.head;
+    return [r.cx + x * r.rx, r.cy + y * r.ry];
+  }
+
+  function drawPreview() {
+    ctx.clearRect(0, 0, 320, 320);
+    // 背景轮廓
+    Object.entries(REGIONS).forEach(([part, r]) => {
+      ctx.beginPath();
+      ctx.ellipse(r.cx, r.cy, r.rx, r.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = (typeof cat?.furColor === 'string' && HEX.test(cat.furColor)) ? cat.furColor : '#e3ab5f';
+      if (part === 'leftArm' || part === 'rightArm') { ctx.fillStyle = ctx.fillStyle + '99'; }
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    ctx.fillStyle = 'rgba(255,255,255,.42)';
+    ctx.font = '10px sans-serif';
+    Object.entries(REGIONS).forEach(([part, r]) => ctx.fillText(part, r.cx - 14, r.cy - r.ry + 11));
+
+    const spots = Array.isArray(cat?.spots) ? cat.spots : [];
+    spots.forEach((sp, idx) => {
+      const [px, py] = toCanvas(sp.part || 'head', Number(sp.x) || 0, Number(sp.y) || 0);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, Number(sp.opacity ?? 1)));
+      ctx.beginPath();
+      ctx.ellipse(px, py, Math.max(2, Number(sp.rx) || 6), Math.max(2, Number(sp.ry) || 6),
+        Number(sp.rotation) || 0, 0, Math.PI * 2);
+      ctx.fillStyle = (typeof sp.color === 'string' && HEX.test(sp.color)) ? sp.color : '#ffffff';
+      ctx.fill();
+      ctx.restore();
+      if (idx === selectedSpot) {
+        ctx.strokeStyle = '#5cc8ff'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(px, py, Math.max(2, Number(sp.rx) || 6) + 2, Math.max(2, Number(sp.ry) || 6) + 2,
+          Number(sp.rotation) || 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+  }
+
+  canvas.addEventListener('pointerdown', ev => {
+    if (!cat || !Array.isArray(cat.spots) || selectedSpot < 0 || !cat.spots[selectedSpot]) {
+      flash('先在右边斑点列表里选一行（或点“+ 添加”）', true);
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    const sp = cat.spots[selectedSpot];
+    const r = REGIONS[sp.part] || REGIONS.head;
+    sp.x = Math.max(-1, Math.min(1, (px - r.cx) / r.rx));
+    sp.y = Math.max(-1, Math.min(1, (py - r.cy) / r.ry));
+    renderSpots();
+    drawPreview();
+  });
+
+  // ---------- 状态提示 ----------
+  let logTimer = null;
+  function flash(msg, isErr) {
+    const el = document.getElementById('log');
+    el.textContent = msg;
+    el.className = 'show ' + (isErr ? 'err' : 'ok');
+    clearTimeout(logTimer);
+    logTimer = setTimeout(() => { el.className = ''; }, 4500);
+  }
+
+  function setStatus(ok, text) {
+    document.getElementById('statusDot').className = 'dot ' + (ok ? 'on' : 'off');
+    document.getElementById('statusText').textContent = text;
+  }
+
+  // ---------- 按钮 ----------
+  document.getElementById('btnLoad').addEventListener('click', async () => {
+    try {
+      const data = await callTool('list_cats', {});
+      const found = (data.cats || []).find(c => c.id === data.activeCatId) || (data.cats || [])[0];
+      if (!found) throw new Error('没有可用皮肤');
+      cat = JSON.parse(JSON.stringify(found));
+      cat.spots = Array.isArray(cat.spots) ? cat.spots : [];
+      selectedSpot = cat.spots.length ? 0 : -1;
+      fillForm();
+      setStatus(true, '已连接 · 当前 ' + cat.name + ' (' + cat.id + ')');
+      flash('读取成功：' + cat.name);
+    } catch (e) {
+      setStatus(false, '连接失败');
+      flash('读取失败：' + e.message + '（确认 KuroCat 在运行且菜单里开了 MCP 扩展）', true);
+    }
+  });
+
+  document.getElementById('btnApply').addEventListener('click', async () => {
+    if (!cat) { flash('先点“读取当前猫”', true); return; }
+    if (!cat.id || !/^[a-z0-9][a-z0-9-_]*$/.test(cat.id)) { flash('id 只能用小写字母数字和 - _', true); return; }
+    if (cat.builtin && !confirm('这是内置皮肤「' + (cat.name || cat.id) + '」。\n应用会生成一份覆盖它的自定义皮肤（之后可用 delete_cat 还原）。\n\n继续？')) return;
+    try {
+      const clean = {};
+      Object.entries(cat).forEach(([k, v]) => {
+        if (k === 'builtin') return;
+        if (v === null || v === undefined || v === '') return;
+        clean[k] = v;
+      });
+      if (!Array.isArray(clean.spots)) clean.spots = [];
+      await callTool('upsert_cat', { cat: clean, activate: true });
+      setStatus(true, '已上屏 · ' + clean.name);
+      flash('已应用并切到桌面：' + clean.name + '（' + clean.spots.length + ' 片斑点）');
+    } catch (e) {
+      flash('应用失败：' + e.message, true);
+    }
+  });
+
+  async function setMode(mode) {
+    try {
+      await callTool('update_settings', { renderMode: mode });
+      flash('已切到 ' + mode.toUpperCase() + ' 引擎');
+    } catch (e) { flash('切换失败：' + e.message, true); }
+  }
+  document.getElementById('btn2d').addEventListener('click', () => setMode('2d'));
+  document.getElementById('btn3d').addEventListener('click', () => setMode('3d'));
+
+  document.getElementById('btnExport').addEventListener('click', () => {
+    if (!cat) { flash('还没读取', true); return; }
+    const text = JSON.stringify(cat, null, 2);
+    navigator.clipboard?.writeText(text).then(
+      () => flash('JSON 已复制到剪贴板（' + text.length + ' 字符）'),
+      () => { console.log(text); flash('剪贴板不可用，已打印到控制台', true); }
+    );
+  });
+
+  document.getElementById('btnImport').addEventListener('click', () => {
+    const text = prompt('粘贴一只猫的 JSON（CatSkinConfig）');
+    if (!text) return;
+    try {
+      const parsed = JSON.parse(text);
+      cat = Object.assign({ spots: [] }, parsed);
+      cat.spots = Array.isArray(cat.spots) ? cat.spots : [];
+      selectedSpot = cat.spots.length ? 0 : -1;
+      fillForm();
+      flash('已导入，记得点“应用并上屏”');
+    } catch (e) { flash('JSON 解析失败：' + e.message, true); }
+  });
+
+  // 启动时自动读一次
+  document.getElementById('btnLoad').click();
+})();
+</script>
+</body>
+</html>
